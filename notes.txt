@@ -1,0 +1,595 @@
+Got it! That is the classic JSONPlaceholder-style photo object (albumId, id, title, url, thumbnailUrl).
+Here is the complete, clean React code for your Picture Gallery app that satisfies every requirement—including fetching from the API only on first load, persisting all changes (even an empty gallery) in localStorage, validating forms, confirming deletions, and reusing components.
+
+1. Create the components folder
+
+In your terminal (inside React-Application), run:
+bash
+mkdir -p src/components
+Use code with caution.
+
+2. src/components/PictureCard.jsx
+
+Create this file to render each individual picture card with its image, title, Edit button, and Delete button (with fallback handling if a user enters a broken image URL):
+jsx
+import React from 'react';
+
+function PictureCard({ picture, onEdit, onDelete }) {
+  const imageSrc = picture.url || picture.thumbnailUrl;
+
+  return (
+    <div className="picture-card">
+      <div className="image-wrapper">
+        <img
+          src={imageSrc}
+          alt={picture.title}
+          loading="lazy"
+          onError={(e) => {
+            e.target.onerror = null;
+            e.target.src = 'https://placehold.co';
+          }}
+        />
+      </div>
+      <div className="card-body">
+        <h3 className="card-title">{picture.title}</h3>
+        <div className="card-actions">
+          <button
+            type="button"
+            className="btn btn-edit"
+            onClick={() => onEdit(picture)}
+          >
+            Edit
+          </button>
+          <button
+            type="button"
+            className="btn btn-delete"
+            onClick={() => onDelete(picture)}
+          >
+            Delete
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export default PictureCard;
+Use code with caution.
+
+3. src/components/PictureForm.jsx
+
+Create this reusable form component for both adding and editing pictures, complete with non-empty title and valid URL validation:
+jsx
+import React, { useState } from 'react';
+
+function PictureForm({ initialData, onSubmit, onCancel }) {
+  const [title, setTitle] = useState(initialData ? initialData.title : '');
+  const [url, setUrl] = useState(
+    initialData ? initialData.url || initialData.thumbnailUrl : ''
+  );
+  const [errors, setErrors] = useState({});
+
+  const isValidUrl = (value) => {
+    try {
+      const parsed = new URL(value.trim());
+      return parsed.protocol === 'http:' || parsed.protocol === 'https:';
+    } catch {
+      return false;
+    }
+  };
+
+  const validate = () => {
+    const newErrors = {};
+
+    if (!title.trim()) {
+      newErrors.title = 'Picture title is required.';
+    }
+
+    if (!url.trim()) {
+      newErrors.url = 'Picture URL is required.';
+    } else if (!isValidUrl(url)) {
+      newErrors.url = 'Please enter a valid http:// or https:// image URL.';
+    }
+
+    setErrors(newErrors);
+    return Object.keys(newErrors).length === 0;
+  };
+
+  const handleSubmit = (e) => {
+    e.preventDefault();
+    if (!validate()) return;
+
+    onSubmit({
+      title: title.trim(),
+      url: url.trim(),
+    });
+  };
+
+  return (
+    <div className="modal-backdrop" onClick={onCancel}>
+      <div className="modal-card" onClick={(e) => e.stopPropagation()}>
+        <h2>{initialData ? 'Edit Picture' : 'Add Picture'}</h2>
+
+        <form onSubmit={handleSubmit} noValidate>
+          <div className="form-group">
+            <label htmlFor="picture-title">Picture Title</label>
+            <input
+              id="picture-title"
+              type="text"
+              placeholder="e.g. Golden Gate Bridge"
+              value={title}
+              onChange={(e) => {
+                setTitle(e.target.value);
+                if (errors.title) setErrors({ ...errors, title: '' });
+              }}
+            />
+            {errors.title && <span className="error-text">{errors.title}</span>}
+          </div>
+
+          <div className="form-group">
+            <label htmlFor="picture-url">Picture URL</label>
+            <input
+              id="picture-url"
+              type="url"
+              placeholder="https://picsum.photos"
+              value={url}
+              onChange={(e) => {
+                setUrl(e.target.value);
+                if (errors.url) setErrors({ ...errors, url: '' });
+              }}
+            />
+            {errors.url && <span className="error-text">{errors.url}</span>}
+          </div>
+
+          <div className="form-actions">
+            <button type="button" className="btn btn-secondary" onClick={onCancel}>
+              Cancel
+            </button>
+            <button type="submit" className="btn btn-primary">
+              {initialData ? 'Save Changes' : 'Add Picture'}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}
+
+export default PictureForm;
+Use code with caution.
+
+4. src/App.jsx
+
+Replace the contents of src/App.jsx with the code below. (Just paste your exact API endpoint URL into the API_URL constant at line 6!)
+jsx
+import React, { useState, useEffect } from 'react';
+import PictureCard from './components/PictureCard';
+import PictureForm from './components/PictureForm';
+import './App.css';
+
+// Replace with your exact assignment API endpoint URL if different
+const API_URL = 'https://typicode.com';
+const STORAGE_KEY = 'picture_gallery_items';
+
+function App() {
+  const [pictures, setPictures] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [fetchError, setFetchError] = useState('');
+  const [isFormOpen, setIsFormOpen] = useState(false);
+  const [editingPicture, setEditingPicture] = useState(null);
+  const [statusMessage, setStatusMessage] = useState('');
+
+  // Show temporary success banner
+  const showSuccess = (msg) => {
+    setStatusMessage(msg);
+    setTimeout(() => {
+      setStatusMessage('');
+    }, 3500);
+  };
+
+  // Helper to update React state AND persist to localStorage
+  const saveGallery = (updatedPictures) => {
+    setPictures(updatedPictures);
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(updatedPictures));
+  };
+
+  // Load from localStorage if present; otherwise fetch from API once
+  useEffect(() => {
+    const savedGallery = localStorage.getItem(STORAGE_KEY);
+
+    if (savedGallery !== null) {
+      setPictures(JSON.parse(savedGallery));
+      setLoading(false);
+      return;
+    }
+
+    const fetchInitialPictures = async () => {
+      try {
+        const response = await fetch(API_URL);
+        if (!response.ok) {
+          throw new Error(`HTTP error! Status: ${response.status}`);
+        }
+        const data = await response.json();
+        // Limit to first 20 items if the endpoint returns thousands of records
+        const initialList = Array.isArray(data) ? data.slice(0, 20) : [];
+        saveGallery(initialList);
+      } catch (err) {
+        setFetchError('Failed to load initial pictures from the API.');
+        console.error(err);
+      } finally {
+        setLoading(false);
+      }
+    };
+
+    fetchInitialPictures();
+  }, []);
+
+  // Open modal for adding
+  const handleOpenAdd = () => {
+    setEditingPicture(null);
+    setIsFormOpen(true);
+  };
+
+  // Open modal for editing
+  const handleOpenEdit = (picture) => {
+    setEditingPicture(picture);
+    setIsFormOpen(true);
+  };
+
+  // Handle Create or Update form submission
+  const handleFormSubmit = ({ title, url }) => {
+    if (editingPicture) {
+      const updated = pictures.map((pic) =>
+        pic.id === editingPicture.id
+          ? { ...pic, title, url, thumbnailUrl: url }
+          : pic
+      );
+      saveGallery(updated);
+      showSuccess('Picture updated successfully!');
+    } else {
+      const newPicture = {
+        albumId: 1,
+        id: Date.now(),
+        title,
+        url,
+        thumbnailUrl: url,
+      };
+      saveGallery([newPicture, ...pictures]);
+      showSuccess('Picture added successfully!');
+    }
+
+    setIsFormOpen(false);
+    setEditingPicture(null);
+  };
+
+  // Handle Delete with confirmation
+  const handleDelete = (picture) => {
+    const confirmed = window.confirm(
+      `Are you sure you want to delete "${picture.title}"?`
+    );
+    if (!confirmed) return;
+
+    const remaining = pictures.filter((pic) => pic.id !== picture.id);
+    saveGallery(remaining);
+    showSuccess('Picture deleted successfully!');
+  };
+
+  return (
+    <div className="app-container">
+      <header className="app-header">
+        <div>
+          <h1>Picture Gallery</h1>
+          <p className="subtitle">View, add, edit, and manage your collection</p>
+        </div>
+        <button type="button" className="btn btn-primary" onClick={handleOpenAdd}>
+          + Add Picture
+        </button>
+      </header>
+
+      {statusMessage && (
+        <div className="alert alert-success" role="status">
+          {statusMessage}
+        </div>
+      )}
+
+      {fetchError && (
+        <div className="alert alert-error" role="alert">
+          {fetchError}
+        </div>
+      )}
+
+      {loading ? (
+        <p className="empty-state">Loading gallery...</p>
+      ) : pictures.length === 0 ? (
+        <div className="empty-state">
+          <p>No pictures in the gallery yet.</p>
+          <button type="button" className="btn btn-primary" onClick={handleOpenAdd}>
+            Add Your First Picture
+          </button>
+        </div>
+      ) : (
+        <main className="gallery-grid">
+          {pictures.map((picture) => (
+            <PictureCard
+              key={picture.id}
+              picture={picture}
+              onEdit={handleOpenEdit}
+              onDelete={handleDelete}
+            />
+          ))}
+        </main>
+      )}
+
+      {isFormOpen && (
+        <PictureForm
+          initialData={editingPicture}
+          onSubmit={handleFormSubmit}
+          onCancel={() => {
+            setIsFormOpen(false);
+            setEditingPicture(null);
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+export default App;
+Use code with caution.
+
+5. src/App.css
+
+Replace the contents of src/App.css with this clean, responsive stylesheet:
+css
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  background-color: #f4f6f8;
+  color: #1e293b;
+  line-height: 1.5;
+}
+
+.app-container {
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 2rem 1.25rem;
+}
+
+.app-header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  margin-bottom: 1.75rem;
+  padding-bottom: 1rem;
+  border-bottom: 1px solid #e2e8f0;
+}
+
+.app-header h1 {
+  font-size: 1.75rem;
+  font-weight: 700;
+}
+
+.subtitle {
+  color: #64748b;
+  font-size: 0.95rem;
+}
+
+/* Alerts */
+.alert {
+  padding: 0.85rem 1rem;
+  border-radius: 8px;
+  margin-bottom: 1.5rem;
+  font-weight: 500;
+}
+
+.alert-success {
+  background-color: #dcfce7;
+  color: #166534;
+  border: 1px solid #86efac;
+}
+
+.alert-error {
+  background-color: #fee2e2;
+  color: #991b1b;
+  border: 1px solid #fca5a5;
+}
+
+/* Responsive Grid */
+.gallery-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 1.5rem;
+}
+
+/* Picture Card */
+.picture-card {
+  background: #ffffff;
+  border-radius: 10px;
+  overflow: hidden;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
+  display: flex;
+  flex-direction: column;
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+
+.picture-card:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.1);
+}
+
+.image-wrapper {
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  background-color: #e2e8f0;
+  overflow: hidden;
+}
+
+.image-wrapper img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.card-body {
+  padding: 1rem;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  flex: 1;
+  gap: 0.9rem;
+}
+
+.card-title {
+  font-size: 1rem;
+  font-weight: 600;
+  color: #0f172a;
+  text-transform: capitalize;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.card-actions {
+  display: flex;
+  gap: 0.5rem;
+}
+
+/* Buttons */
+.btn {
+  padding: 0.55rem 1rem;
+  border: none;
+  border-radius: 6px;
+  font-size: 0.9rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+}
+
+.btn-primary {
+  background-color: #2563eb;
+  color: #ffffff;
+}
+
+.btn-primary:hover {
+  background-color: #1d4ed8;
+}
+
+.btn-secondary {
+  background-color: #e2e8f0;
+  color: #334155;
+}
+
+.btn-secondary:hover {
+  background-color: #cbd5e1;
+}
+
+.btn-edit {
+  flex: 1;
+  background-color: #f1f5f9;
+  color: #0f172a;
+}
+
+.btn-edit:hover {
+  background-color: #e2e8f0;
+}
+
+.btn-delete {
+  flex: 1;
+  background-color: #fee2e2;
+  color: #b91c1c;
+}
+
+.btn-delete:hover {
+  background-color: #fecaca;
+}
+
+/* Empty State */
+.empty-state {
+  text-align: center;
+  padding: 4rem 1rem;
+  background: #ffffff;
+  border-radius: 10px;
+  color: #64748b;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1rem;
+}
+
+/* Modal & Form */
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background-color: rgba(15, 23, 42, 0.55);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+  z-index: 50;
+}
+
+.modal-card {
+  background: #ffffff;
+  width: 100%;
+  max-width: 440px;
+  border-radius: 12px;
+  padding: 1.5rem;
+  box-shadow: 0 10px 25px rgba(0, 0, 0, 0.15);
+}
+
+.modal-card h2 {
+  margin-bottom: 1.25rem;
+  font-size: 1.35rem;
+}
+
+.form-group {
+  margin-bottom: 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.form-group label {
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+.form-group input {
+  padding: 0.6rem 0.75rem;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  font-size: 0.95rem;
+}
+
+.form-group input:focus {
+  outline: none;
+  border-color: #2563eb;
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.15);
+}
+
+.error-text {
+  color: #dc2626;
+  font-size: 0.82rem;
+}
+
+.form-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.75rem;
+  margin-top: 1.25rem;
+}
+Use code with caution.
+
+Quick Tip for src/index.css
+
+Open src/index.css and clear out Vite's default centered flexbox rules (or delete its contents) so App.css controls the full-width layout cleanly.
+Once you paste these files in and update API_URL if needed, let me know if you'd like help testing all the requirements or pushing the finished project to GitHub and Vercel!
